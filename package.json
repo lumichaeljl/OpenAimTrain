@@ -1,0 +1,24 @@
+{
+  "name": "openaimtrain",
+  "productName": "OpenAimTrain",
+  "version": "1.0.0",
+  "description": "A free, lightweight aim trainer that plays KovaaK's scenarios and playlists.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "src/desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node src/desktop/web.js",
+    "test": "node --test",
+    "starter": "node tools/starter.js",
+    "build": "node tools/build.js"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  }
+}

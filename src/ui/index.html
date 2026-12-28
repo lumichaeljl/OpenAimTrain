@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenAimTrain</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/src/ui/style.css">
+<script type="importmap">{"imports": {"three": "/node_modules/three/build/three.module.js", "three/addons/": "/node_modules/three/examples/jsm/"}}</script>
+</head>
+<body data-screen="loading">
+<canvas id="view"></canvas>
+<svg id="crosshair" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+<svg id="hitmarker" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-12-12-5-5M12-12 5-5M-12 12-5 5M12 12 5 5"/></svg>
+
+<div id="hud">
+  <div class="top">
+    <div><b id="h-acc">–</b><span>Accuracy</span></div>
+    <div class="clock"><b id="h-time">60</b><i id="h-bar"></i></div>
+    <div><b id="h-score">0</b><span id="h-score-label">Score</span></div>
+  </div>
+  <div class="ammo" id="h-ammo"><b></b><div></div></div>
+  <div class="fps" id="h-fps"></div>
+  <div class="keys">Esc pause&ensp; F restart&ensp; R reload</div>
+</div>
+<div id="count" aria-live="assertive"></div>
+
+<main id="menu">
+  <aside>
+    <header>
+      <h1>OpenAimTrain</h1>
+      <input id="search" type="search" placeholder="Search all scenarios" aria-label="Search all scenarios" spellcheck="false">
+      <div class="playlist"><select id="playlist" aria-label="Playlist"></select><button id="edit-playlist">Edit</button></div>
+    </header>
+    <div class="scroll"><ol id="list"></ol><p id="list-note" class="note" role="status"></p></div>
+    <footer>
+      <button id="run" class="wide"></button>
+      <button id="new-playlist">New playlist</button><button id="new-scenario">New scenario</button>
+      <button id="folder" class="wide quiet">Open my files</button>
+    </footer>
+  </aside>
+  <button id="open-settings" class="corner">Settings</button>
+  <section id="detail">
+    <h2 id="d-name"></h2>
+    <p id="d-desc"></p>
+    <p id="d-by"></p>
+    <dl id="d-facts"></dl>
+    <div class="actions"><button id="play" class="primary">Play</button><button id="edit-scenario">Edit</button><p id="d-best"></p></div>
+  </section>
+</main>
+
+<main id="maker"><aside><form>
+  <header><h2 id="m-title">New scenario</h2></header>
+  <div class="scroll">
+    <fieldset>
+      <label class="stack">Name <input name="name" maxlength="100" autocomplete="off" spellcheck="false"></label>
+      <label class="stack">Description <textarea name="about" rows="2" maxlength="300"></textarea></label>
+      <label class="stack">Made by <input name="author" maxlength="60" placeholder="Optional" autocomplete="off" spellcheck="false"></label>
+    </fieldset>
+    <fieldset><legend>What you practise</legend>
+      <div class="choices" role="radiogroup" aria-label="What you practise">
+        <label><input type="radio" name="kind" value="Click"><span>Click</span></label>
+        <label><input type="radio" name="kind" value="Track"><span>Track</span></label>
+        <label><input type="radio" name="kind" value="Switch"><span>Switch</span></label>
+      </div>
+      <p class="note" id="m-kind"></p>
+      <label data-for="Click">Hits to destroy <output></output><input name="hits" type="range"></label>
+      <label data-for="Switch">Time to destroy <output></output><input name="burn" type="range"></label>
+      <label data-for="Click Switch">Targets at once <output></output><input name="count" type="range"></label>
+      <label>Round length <output></output><input name="time" type="range"></label>
+      <label>Magazine <output></output><input name="magazine" type="range"></label>
+      <label class="tick"><input name="accuracy" type="checkbox"> Multiply score by accuracy</label>
+    </fieldset>
+    <fieldset><legend>Targets</legend>
+      <label>Shape <select name="shape"></select></label>
+      <label>Width <output></output><input name="size" type="range"></label>
+      <label>Distance <output></output><input name="distance" type="range"></label>
+      <label>Spread, side to side <output></output><input name="width" type="range"></label>
+      <label>Spread, up and down <output></output><input name="height" type="range"></label>
+    </fieldset>
+    <fieldset><legend>Movement</legend>
+      <label>Speed <output></output><input name="speed" type="range"></label>
+      <label data-moving>Shortest time between turns <output></output><input name="turnMin" type="range"></label>
+      <label data-moving>Longest time between turns <output></output><input name="turnMax" type="range"></label>
+      <label class="tick"><input name="bounce" type="checkbox"> Jump up and down</label>
+    </fieldset>
+  </div>
+  <footer>
+    <p id="m-note" class="note wide" role="status"></p>
+    <button type="submit" class="primary">Save</button><button type="button" id="m-try">Try it</button>
+    <button type="button" id="m-cancel">Cancel</button><button type="button" id="m-delete">Delete</button>
+  </footer>
+</form></aside></main>
+
+<dialog id="playlist-editor"><form method="dialog">
+  <header><h2 id="p-title">New playlist</h2></header>
+  <label class="stack">Name <input id="p-name" maxlength="100" autocomplete="off" spellcheck="false"></label>
+  <div class="cols two">
+    <section><h3>Add scenarios</h3>
+      <input id="p-search" type="search" placeholder="Search all scenarios" aria-label="Search scenarios to add" spellcheck="false">
+      <ol id="p-found" class="rows"></ol></section>
+    <section><h3 id="p-count"></h3><ol id="p-items" class="rows"></ol></section>
+  </div>
+  <footer><p id="p-error" role="alert"></p><button type="button" id="p-delete">Delete</button><button type="button" id="p-cancel">Cancel</button><button type="button" id="p-save" class="primary">Save</button></footer>
+</form></dialog>
+
+<div id="pause" class="veil"><div class="sheet small">
+  <h2>Paused</h2>
+  <button id="resume" class="primary">Resume</button>
+  <button id="p-restart">Restart</button>
+  <button id="p-settings">Settings</button>
+  <button id="p-quit">Quit</button>
+</div></div>
+
+<div id="results" class="veil"><div class="sheet">
+  <p id="r-name"></p>
+  <div class="score"><b id="r-score"></b><span id="r-delta"></span></div>
+  <dl id="r-stats"></dl>
+  <div id="r-runs"></div>
+  <div class="actions">
+    <button id="r-next" class="primary"></button>
+    <button id="r-again">Play again</button>
+    <button id="r-menu">Menu</button>
+  </div>
+</div></div>
+
+<dialog id="settings"><form method="dialog">
+  <header><h2>Settings</h2><button class="primary" value="done">Done</button></header>
+  <div class="cols">
+    <fieldset><legend>Mouse</legend>
+      <label>Game <select name="game"></select></label>
+      <label><span id="s-sens">Sensitivity</span> <input name="sens" type="number" min="0.001" max="200" step="any"></label>
+      <label>Mouse DPI <input name="dpi" type="number" min="50" max="64000" step="1"></label>
+      <p class="note" id="s-cm"></p>
+    </fieldset>
+    <fieldset><legend>View</legend>
+      <label>Horizontal FOV <output></output><input name="fov" type="range" min="70" max="130" step="1"></label>
+      <label>Walls <select name="walls"></select></label>
+      <label>Target colour <input name="target" type="color"></label>
+      <label>FPS limit <select name="cap"><option>144</option><option>240</option><option>360</option><option>480</option><option value="0">Unlimited</option></select></label>
+      <label class="tick"><input name="gun" type="checkbox"> Show gun</label>
+      <label class="tick"><input name="fps" type="checkbox"> Show FPS</label>
+      <label>Volume <output></output><input name="volume" type="range" min="0" max="1" step="0.01"></label>
+    </fieldset>
+    <fieldset><legend>Crosshair</legend>
+      <div class="preview"><svg id="x-preview" viewBox="-25 -25 50 50"></svg></div>
+      <label>Colour <input name="xColor" type="color"></label>
+      <label>Length <output></output><input name="xLen" type="range" min="0" max="20" step="1"></label>
+      <label>Gap <output></output><input name="xGap" type="range" min="0" max="15" step="1"></label>
+      <label>Thickness <output></output><input name="xThick" type="range" min="1" max="6" step="1"></label>
+      <label class="tick"><input name="xDot" type="checkbox"> Centre dot</label>
+      <label class="tick"><input name="xOutline" type="checkbox"> Outline</label>
+    </fieldset>
+  </div>
+</form></dialog>
+<div id="error" role="alert"></div>
+<script type="module" src="/src/ui/main.js"></script>
+</body>
+</html>

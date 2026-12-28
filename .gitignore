@@ -1,0 +1,5 @@
+node_modules/
+dist/
+
+# Your own scenarios, playlists and sounds
+library/

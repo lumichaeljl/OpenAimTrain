@@ -1,0 +1,2 @@
+# Keep scenario files byte for byte, and stop GitHub reading .sce as Scilab code
+*.sce -text -diff linguist-detectable=false

@@ -1,0 +1,33 @@
+{
+  "playlistName": "Starter",
+  "scenarioList": [
+    {
+      "scenario_name": "Six Up",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Pinpoint",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Pendulum",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Jitterbug",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Round Robin",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Popcorn",
+      "play_Count": 2
+    },
+    {
+      "scenario_name": "Double Take",
+      "play_Count": 2
+    }
+  ]
+}
