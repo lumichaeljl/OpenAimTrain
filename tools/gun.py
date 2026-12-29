@@ -1,8 +1,8 @@
-# Builds the first-person pistol + gloved hands and exports assets/gun.glb: blender -b --factory-startup -P tools/gun.py
-# Run with `npm run gun`. Pass `-- preview.png` after the script to also render a preview.
+# Builds the first-person pistol and the hands holding it and exports assets/gun.glb: blender -b --factory-startup -P tools/gun.py
+# Pass `-- preview.png` after the script to also render a preview.
 # Axes: x right, y toward the muzzle, z up, metres; the bore sits at z = 0.
-import bpy, bmesh, math, os, sys
-from mathutils import Vector
+import bpy, bmesh, json, math, os, sys
+from mathutils import Matrix, Quaternion, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -29,7 +29,6 @@ POLY = material("polymer", (0.035, 0.037, 0.042), 0.0, 0.62)
 ACCENT = material("accent", (0.95, 0.16, 0.03), 0.1, 0.45)
 DOT = material("dot", (1.0, 0.25, 0.06), 0.0, 0.4, 2.0)
 GLOVE = material("glove", (0.055, 0.06, 0.07), 0.0, 0.78)
-PAD = material("pad", (0.17, 0.18, 0.2), 0.0, 0.7)
 SLEEVE = material("sleeve", (0.42, 0.44, 0.46), 0.0, 0.9)
 
 
@@ -166,65 +165,61 @@ mag = join("Mag", [
 
 
 # ---------------------------------------------------------------- hands
-def sphere_template(u=16, v=10):
-    verts = [(0, 0, 1)] + [(math.sin(math.pi * j / v) * math.cos(2 * math.pi * i / u), math.sin(math.pi * j / v) * math.sin(2 * math.pi * i / u), math.cos(math.pi * j / v))
-                           for j in range(1, v) for i in range(u)] + [(0, 0, -1)]
-    at = lambda j, i: 1 + (j - 1) * u + i % u
-    faces = [(0, at(1, i), at(1, i + 1)) for i in range(u)]
-    faces += [(at(j, i), at(j + 1, i), at(j + 1, i + 1), at(j, i + 1)) for j in range(1, v - 1) for i in range(u)]
-    faces += [(len(verts) - 1, at(v - 1, i + 1), at(v - 1, i)) for i in range(u)]
-    return verts, faces
+FINGERS = {f: [f"{f}-finger-{p}" for p in ("metacarpal", "phalanx-proximal", "phalanx-intermediate", "phalanx-distal")] for f in ("index", "middle", "ring", "pinky")}
+FINGERS["thumb"] = [f"thumb-{p}" for p in ("metacarpal", "phalanx-proximal", "phalanx-distal")]
 
 
-BALL = sphere_template()
+HAND = json.load(open(os.path.join(ROOT, "tools", "hand.json")))  # a right hand: fingers along -z, back of the hand +x, thumb +y
 
 
-def blob(mesh, p, r, scale=(1, 1, 1)):
-    verts, faces = mesh
-    base = len(verts)
-    verts += [(p[0] + x * r * scale[0], p[1] + y * r * scale[1], p[2] + z * r * scale[2]) for x, y, z in BALL[0]]
-    faces += [tuple(base + i for i in f) for f in BALL[1]]
+def hand(name, place, turn, elbow, bends, folds, mirror=False, trim=None):
+    """bends: finger -> (flex, sideways, twist) in degrees for each joint from the palm out.
+    folds: points where bending pinches the skin, to smooth over. trim: (point, normal) of a plane nothing may bulge past."""
+    rest = {j: Matrix(m) for j, m in HAND["rest"].items()}
+    now = {"wrist": Matrix.LocRotScale(Vector(place), Quaternion(turn), None) @ rest["wrist"]}
+    for finger, chain in FINGERS.items():
+        parent = "wrist"
+        for j, (flex, side, twist) in zip(chain, bends[finger]):
+            now[j] = now[parent] @ rest[parent].inverted() @ rest[j] @ Matrix.Rotation(math.radians(side), 4, "Y") @ Matrix.Rotation(math.radians(-flex), 4, "X") @ Matrix.Rotation(math.radians(twist), 4, "Z")
+            parent = j
+    wrist = now["wrist"].translation
+    y = (now["wrist"] @ rest["wrist"].inverted() @ rest["forearm"]).col[1].xyz
+    z = (wrist - Vector(elbow)).normalized()
+    x = y.cross(z).normalized()
+    now["forearm"] = Matrix.Translation(wrist) @ Matrix((x, z.cross(x), z)).transposed().to_4x4()
+    move = {j: now[j] @ rest[j].inverted() for j in now}
 
-
-def limb(mesh, pts):
-    """Chain of tapered round segments through [(x, y, z, r)...]."""
-    for a, b in zip(pts, pts[1:]):
-        pa, pb = Vector(a[:3]), Vector(b[:3])
-        n = max(2, int((pb - pa).length / 0.003))
-        for i in range(n + 1):
-            t = i / n
-            blob(mesh, pa.lerp(pb, t), a[3] + (b[3] - a[3]) * t)
-
-
-def glove(name, limbs, blobs, pads, voxel=0.0016):
-    mesh = ([], [])
-    for l in limbs:
-        limb(mesh, l)
-    for p, r, s in blobs:
-        blob(mesh, p, r, s)
-    me = bpy.data.meshes.new(name)
-    me.from_pydata(mesh[0], [], mesh[1])
-    o = bpy.data.objects.new(name, me)
-    scene.collection.objects.link(o)
-    m = o.modifiers.new("remesh", "REMESH")
-    m.mode, m.voxel_size, m.use_smooth_shade = "VOXEL", voxel, True
-    m = o.modifiers.new("smooth", "SMOOTH")
-    m.factor, m.iterations = 0.5, 6
+    bm = bmesh.new()
+    flip = Matrix.Diagonal((-1 if mirror else 1, 1, 1))
+    verts = [bm.verts.new(flip @ sum((move[j] @ Vector(v) * w for j, w in skin.items()), Vector())) for v, skin in zip(HAND["verts"], HAND["skin"])]
+    for f in HAND["faces"]:
+        bm.faces.new([verts[i] for i in (reversed(f) if mirror else f)])
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])  # the remesh needs a closed shape
+    o = new_object(name, bm, GLOVE)
+    o.modifiers.new("smooth", "SUBSURF").levels = 1
     apply_all(o)
-    o.data.materials.clear()
-    o.data.materials.append(GLOVE)
-    m = o.modifiers.new("decimate", "DECIMATE")
-    m.ratio = 0.35
+    if trim:
+        soft = 0.005
+        for v in o.data.vertices:
+            d = (v.co - Vector(trim[0])).dot(Vector(trim[1])) + soft
+            if d > 0:
+                v.co -= Vector(trim[1]) * (d - soft * (1 - math.exp(-d / soft)))
+    m = o.modifiers.new("fuse", "REMESH")  # joins skin that passes through itself, so a fold can be smoothed away
+    m.mode, m.voxel_size, m.use_smooth_shade = "VOXEL", 0.0012, True
     apply_all(o)
-    mesh = ([], [])
-    for x, y, z in pads:  # moulded knuckle guards, half sunk into the back of each finger
-        blob(mesh, (x, y, z), 0.0082, (0.8, 1.35, 0.86))
-    me = bpy.data.meshes.new(name)
-    me.from_pydata(mesh[0], [], mesh[1])
-    me.materials.append(PAD)
-    g = bpy.data.objects.new(name, me)
-    scene.collection.objects.link(g)
-    return join(name, [o, g])
+    near = o.vertex_groups.new(name="folds")
+    for v in o.data.vertices:
+        w = max(1 - (v.co - Vector(p)).length / 0.022 for p in folds)
+        if w > 0:
+            near.add([v.index], min(1, w * 2), "REPLACE")
+    for group, rounds in ("folds", 120), ("", 5):
+        m = o.modifiers.new("smooth", "SMOOTH")
+        m.factor, m.iterations, m.vertex_group = 0.5, rounds, group
+    o.modifiers.new("lighten", "DECIMATE").ratio = 0.18
+    apply_all(o)
+    o.vertex_groups.clear()
+    cuff = wrist + (Vector(elbow) - wrist).normalized() * 0.06
+    return join(name, [o, sleeve("sleeve", flip @ cuff, flip @ Vector(elbow), 0.041, 0.058)])
 
 
 def sleeve(name, a, b, r0, r1):
@@ -262,35 +257,23 @@ def sleeve(name, a, b, r0, r1):
     return o
 
 
-# Right hand: palm behind the grip, three fingers wrapped round the front, index on the trigger.
-R = []
-for z, dy, s in ((-0.066, 0.0, 1.0), (-0.0845, -0.0035, 0.97), (-0.1015, -0.0075, 0.88)):
-    R.append([(0.0245, -0.078 + dy, z + 0.002, 0.0108 * s), (0.0275, -0.050 + dy, z, 0.0100 * s), (0.0215, -0.0315 + dy, z, 0.0094 * s),
-              (0.003, -0.0235 + dy, z, 0.0090 * s), (-0.0165, -0.029 + dy, z, 0.0086 * s), (-0.0215, -0.044 + dy, z, 0.0078 * s)])
-R.append([(0.0245, -0.074, -0.044, 0.0112), (0.0265, -0.038, -0.0425, 0.0098), (0.0215, -0.008, -0.0425, 0.0088), (0.0115, 0.0135, -0.0425, 0.0078)])
-R.append([(0.006, -0.099, -0.042, 0.0130), (-0.0145, -0.083, -0.031, 0.0118), (-0.0225, -0.056, -0.0245, 0.0100), (-0.0235, -0.026, -0.0225, 0.0084)])
-R.append([(0.022, -0.122, -0.092, 0.0235), (0.036, -0.170, -0.120, 0.0250), (0.045, -0.200, -0.137, 0.0260)])
-right = glove("rh", R, [
-    ((0.0185, -0.090, -0.062), 0.020, (0.85, 1.15, 1.35)), ((0.0165, -0.098, -0.084), 0.022, (0.9, 1.1, 1.2)),
-    ((0.008, -0.101, -0.054), 0.0175, (1, 0.95, 1)), ((0.019, -0.112, -0.090), 0.022, (0.95, 1.1, 1.05)),
-], [(0.0318, -0.066 - i * 0.004, -0.066 - i * 0.018) for i in range(3)] + [(0.0312, -0.056, -0.0435)])
-right_arm = sleeve("rs", (0.034, -0.160, -0.114), (0.115, -0.46, -0.285), 0.0295, 0.050)
-
-# Left hand: wraps over the right fingers from the other side, thumb riding forward along the frame.
-L = []
-for z, dy, s in ((-0.0725, 0.004, 1.0), (-0.0900, 0.0, 1.0), (-0.1070, -0.004, 0.95), (-0.1220, -0.009, 0.84)):
-    L.append([(-0.0405, -0.046 + dy, z + 0.003, 0.0112 * s), (-0.0390, -0.019 + dy, z, 0.0103 * s), (-0.0230, -0.0065 + dy, z - 0.001, 0.0098 * s),
-              (0.004, -0.0040 + dy, z - 0.001, 0.0093 * s), (0.0275, -0.0115 + dy, z, 0.0088 * s), (0.0375, -0.028 + dy, z, 0.0078 * s)])
-L.append([(-0.040, -0.082, -0.060, 0.0140), (-0.0375, -0.056, -0.040, 0.0122), (-0.0305, -0.018, -0.0245, 0.0100), (-0.0255, 0.018, -0.0215, 0.0084)])
-L.append([(-0.050, -0.098, -0.098, 0.0230), (-0.080, -0.150, -0.128, 0.0245), (-0.098, -0.178, -0.144, 0.0255)])
-left = glove("lh", L, [
-    ((-0.0400, -0.062, -0.082), 0.0195, (0.72, 1.35, 1.5)), ((-0.0430, -0.080, -0.090), 0.0215, (0.85, 1.15, 1.2)),
-    ((-0.0400, -0.078, -0.066), 0.0170, (0.9, 1.1, 1)),
-], [(-0.0456, -0.029 - i * 0.0043, -0.071 - i * 0.0168) for i in range(4)])
-left_arm = sleeve("ls", (-0.074, -0.142, -0.123), (-0.255, -0.42, -0.30), 0.0290, 0.050)
-
-right = join("HandR", [right, right_arm])
-left = join("HandL", [left, left_arm])
+# These angles were fitted so the palms and fingers rest on the gun without sinking in. A different grip shape needs new ones.
+right = hand("HandR", (0.0008, -0.1597, -0.0786), (0.6446, 0.7463, -0.1431, -0.0836), (0.085, -0.46, -0.24), {
+    "index": [(0, 0, 0), (7, -19, 0), (-2, 0, 0), (11, 0, 0)],
+    "middle": [(0, 0, 0), (16, -10, 0), (49, 0, 0), (60, 0, 0)],
+    "ring": [(0, 0, 0), (31, 3, 0), (46, 0, 0), (41, 0, 0)],
+    "pinky": [(0, 0, 0), (15, 17, 0), (38, 0, 0), (34, 0, 0)],
+    "thumb": [(25, 10, 26), (9, 0, 0), (6, 0, 0)],
+}, [(-0.0017, -0.0851, -0.0276), (0.0028, -0.0891, -0.0251)])
+# The left hand is posed as a right hand on a mirrored gun.
+left = hand("HandL", (0.0491, -0.1237, -0.0757), (0.7378, 0.6749, 0.0066, -0.0106), (0.215, -0.42, -0.24), {
+    "index": [(0, 0, 0), (34, -27, 0), (18, 0, 0), (38, 0, 0)],
+    "middle": [(0, 0, 0), (47, 3, 0), (30, 0, 0), (12, 0, 0)],
+    "ring": [(0, 0, 0), (52, 8, 0), (33, 0, 0), (-4, 0, 0)],
+    "pinky": [(0, 0, 0), (57, 22, 0), (9, 0, 0), (-4, 0, 0)],
+    "thumb": [(35, -31, 18), (-20, 0, 0), (-18, 0, 0)],
+}, [(-0.0453, -0.0238, -0.0446), (-0.0444, -0.0405, -0.0442), (-0.0417, -0.0505, -0.0420)], mirror=True,
+    trim=((-0.1473, -0.3578, 0.0938), (-0.9532, 0.3003, 0.0351)))  # seen from the player's eye, the knuckles stay behind the thumb
 
 # ---------------------------------------------------------------- shading + baked ambient occlusion
 print('MODELLED', flush=True)

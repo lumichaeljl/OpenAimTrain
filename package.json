@@ -1,7 +1,7 @@
 {
   "name": "openaimtrain",
   "productName": "OpenAimTrain",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A free, lightweight aim trainer that plays KovaaK's scenarios and playlists.",
   "license": "MIT",
   "private": true,

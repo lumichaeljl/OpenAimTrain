@@ -73,7 +73,7 @@ npm start
 
 ## Credits and license
 
-The code, gun model, sounds and starter scenarios are under the [MIT license](LICENSE).
+The code, gun model, sounds and starter scenarios are under the [MIT license](LICENSE). The hands holding the gun are based on the [MakeHuman](https://github.com/makehumancommunity/makehuman) base model, which is public domain (CC0).
 
 The community scenarios are not. They belong to the people who made them, are named in the app where the file says who that is, and were collected in [fvolpe83/Scenarios](https://github.com/fvolpe83/Scenarios). If one is yours and you want it removed, open an issue.
 
